@@ -72,7 +72,7 @@
               } else {
                 teamToEdit = { number: data.team.number, name };
                 teams.push(teamToEdit);
-                teams.sort((a, b) => (a.number).localeCompare(b.number, "en", { numeric: true }));
+                teams.sort((a, b) => a.number.localeCompare(b.number, "en", { numeric: true }));
               }
               data = {
                 ...data,

@@ -10,6 +10,7 @@
   import BulkExportDialog from "#lib/dialogs/BulkExportDialog.svelte";
   import SelectMatchDialog from "#lib/dialogs/SelectMatchDialog.svelte";
   import SelectScoutDialog from "#lib/dialogs/SelectScoutDialog.svelte";
+  import SelectTeamDialog from "#lib/dialogs/SelectTeamDialog.svelte";
   import ViewEntryDialog from "#lib/dialogs/ViewEntryDialog.svelte";
   import { entryStatuses, type Entry, type EntryGroupInfo } from "#lib/entry.ts";
   import { idb } from "#lib/idb.ts";
@@ -20,12 +21,12 @@
 
   const toggleStatesSchema = z
     .object({
-      status: z.array(z.union(entryStatuses.map((status) => z.literal(status)))),
+      status: z.array(z.literal(entryStatuses)),
       survey: z.array(z.string()),
       match: z.array(matchIdentifierSchema),
       team: z.array(z.string()),
       scout: z.array(z.object({ name: z.string(), team: z.string().optional() })),
-      target: z.array(z.union(targets.map((target) => z.literal(target)))),
+      target: z.array(z.literal(targets)),
       absent: z.array(z.boolean()),
     })
     .catch({
@@ -52,6 +53,115 @@
 
   function refresh() {
     idb.put("comps", { ...$state.snapshot(data.compRecord), modified: Date.now() }).onsuccess = rerunAllContextLoads;
+  }
+
+  function editBulk(groupInfo: EntryGroupInfo, entries: Entry[]) {
+    if (groupInfo.by == "scout") {
+      const oldScoutInfo = groupInfo.scout;
+      openDialog(SelectScoutDialog, {
+        scouts: data.suggestedScouts,
+        prefilled: groupInfo.scout.name,
+        prefilledTeam: groupInfo.scout.team || "",
+        editingBulk: true,
+        onselect(scout, team) {
+          const tx = idb.transaction("entries", "readwrite");
+          const entryStore = tx.objectStore("entries");
+          for (const entry of $state.snapshot(entries)) {
+            if (scout) {
+              entry.scout = scout;
+            } else {
+              delete entry.scout;
+            }
+            if (team) {
+              entry.scoutTeam = team;
+            } else {
+              delete entry.scoutTeam;
+            }
+            entryStore.put(entry);
+          }
+          tx.oncomplete = () => {
+            rerunAllContextLoads().finally(() => {
+              toggleStates.scout = toggleStates.scout.map((ts) => {
+                if (ts.name == oldScoutInfo.name && ts.team == oldScoutInfo.team) {
+                  return { name: scout, team: team || undefined };
+                }
+                return ts;
+              });
+            });
+          };
+          tx.onabort = refresh;
+        },
+      });
+      return;
+    }
+
+    if (groupInfo.by == "match") {
+      const oldMatchInfo = groupInfo.match;
+      openDialog(SelectMatchDialog, {
+        matches: data.matches,
+        prefilled: groupInfo.match,
+        editingBulk: true,
+        onselect(selected) {
+          const tx = idb.transaction("entries", "readwrite");
+          const entryStore = tx.objectStore("entries");
+          for (const entry of $state.snapshot(entries)) {
+            if (entry.type != "match") continue;
+            entry.match = selected.number;
+            if (selected.set && selected.set > 1) {
+              entry.matchSet = selected.set;
+            } else {
+              delete entry.matchSet;
+            }
+            if (selected.level && selected.level != "qm") {
+              entry.matchLevel = selected.level;
+            } else {
+              delete entry.matchLevel;
+            }
+            entryStore.put(entry);
+          }
+          tx.oncomplete = () => {
+            rerunAllContextLoads().finally(() => {
+              toggleStates.match = toggleStates.match.map((ts) => {
+                if (
+                  ts.number == oldMatchInfo.number &&
+                  (ts.set || 1) == (oldMatchInfo.set || 1) &&
+                  (ts.level || "qm") == (oldMatchInfo.level || "qm")
+                ) {
+                  return { number: selected.number, set: selected.set, level: selected.level };
+                }
+                return ts;
+              });
+            });
+          };
+          tx.onabort = refresh;
+        },
+      });
+      return;
+    }
+
+    if (groupInfo.by == "team") {
+      const oldTeam = groupInfo.team;
+      openDialog(SelectTeamDialog, {
+        teams: data.allTeams,
+        prefilled: groupInfo.team,
+        editingBulk: true,
+        onselect(selected) {
+          const tx = idb.transaction("entries", "readwrite");
+          const entryStore = tx.objectStore("entries");
+          for (const entry of $state.snapshot(entries)) {
+            entry.team = selected;
+            entryStore.put(entry);
+          }
+          tx.oncomplete = () => {
+            rerunAllContextLoads().finally(() => {
+              toggleStates.team = toggleStates.team.map((ts) => (ts == oldTeam ? selected : ts));
+            });
+          };
+          tx.onabort = refresh;
+        },
+      });
+      return;
+    }
   }
 </script>
 
@@ -166,8 +276,10 @@
           {:else if groupInfo.by == "target"}
             <span class="capitalize {toggled ? 'font-bold' : 'font-light'}">{groupInfo.target}</span>
           {:else if groupInfo.by == "team"}
-            <div class="flex flex-col">
-              <span class="font-bold">{groupInfo.team}</span>
+            <div class={["flex flex-col", groupInfo.isUnrecognized && "animate-pulse"]}>
+              <div class="font-bold">
+                {groupInfo.team}{groupInfo.isUnrecognized ? "?" : ""}
+              </div>
               {#if groupInfo.teamName}
                 <span class="text-xs {toggled ? 'font-bold' : 'font-light'}">{groupInfo.teamName}</span>
               {/if}
@@ -179,7 +291,11 @@
           {/if}
 
           <div class="flex gap-0.5 text-sm">
-            {entries.length}<NotepadTextIcon class="size-4" />
+            {entries.length}
+            <NotepadTextIcon class="size-4" />
+            {#if groupInfo.by == "team" && groupInfo.isUnrecognized}
+              <span class="animate-bounce font-bold">?</span>
+            {/if}
           </div>
         </div>
       </Button>
@@ -191,7 +307,18 @@
 
     {#if toggled}
       <div class="mt-2 flex flex-col gap-2" transition:slide>
-        {@render bulkEditButton(groupInfo, entries)}
+        {#if groupInfo.by == "match" || groupInfo.by == "scout" || groupInfo.by == "team"}
+          <div class="flex items-center gap-4">
+            <Button onclick={() => editBulk(groupInfo, entries)} class="text-sm">
+              <SquarePenIcon class="size-5 text-theme" />
+              Bulk edit
+            </Button>
+
+            {#if groupInfo.by == "team" && groupInfo.isUnrecognized}
+              <span class="text-xs">Unrecognized team</span>
+            {/if}
+          </div>
+        {/if}
 
         {#each entries as entry (entry.id)}
           {@const survey = data.surveyRecords.find((survey) => survey.id == entry.surveyId)}
@@ -264,30 +391,4 @@
       </div>
     {/if}
   </div>
-{/snippet}
-
-{#snippet bulkEditButton(groupInfo: EntryGroupInfo, entries: Entry[])}
-  <Button
-    onclick={() => {
-      if (groupInfo.by == "scout") {
-        openDialog(SelectScoutDialog, {
-          scouts: data.suggestedScouts,
-          prefilled: groupInfo.scout.name,
-          prefilledTeam: groupInfo.scout.team || "",
-          editingBulk: true,
-          onselect(scout, team) {},
-        });
-      } else if (groupInfo.by == "match") {
-        openDialog(SelectMatchDialog, {
-          matches: data.matches,
-          prefilled: groupInfo.match,
-          onselect(selected) {},
-        });
-      }
-    }}
-    class="self-start text-sm"
-  >
-    <SquarePenIcon class="size-5 text-theme" />
-    Bulk edit
-  </Button>
 {/snippet}

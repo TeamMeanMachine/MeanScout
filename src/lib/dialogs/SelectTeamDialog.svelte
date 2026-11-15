@@ -7,10 +7,12 @@
   let {
     teams,
     prefilled,
+    editingBulk,
     onselect,
   }: {
     teams: Team[];
     prefilled: string;
+    editingBulk?: boolean;
     onselect(team: string): void;
   } = $props();
 
@@ -39,6 +41,15 @@
     },
   };
 </script>
+
+{#if editingBulk}
+  <div class="flex flex-col">
+    <span class="font-bold">Bulk edit entries</span>
+    <span class="text-xs font-light">
+      with team {prefilled}
+    </span>
+  </div>
+{/if}
 
 <div class="flex flex-col">
   <label class="mb-3 flex flex-col">

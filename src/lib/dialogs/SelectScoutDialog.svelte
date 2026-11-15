@@ -40,6 +40,15 @@
   };
 </script>
 
+{#if editingBulk}
+  <div class="flex flex-col">
+    <span class="font-bold">Bulk edit entries</span>
+    <span class="text-xs font-light">
+      with scout "{prefilled || "No name"}" {prefilledTeam ? `(${prefilledTeam})` : ""}
+    </span>
+  </div>
+{/if}
+
 <div class="flex flex-col">
   <div class="mb-3 flex gap-2">
     <label class="flex grow flex-col">

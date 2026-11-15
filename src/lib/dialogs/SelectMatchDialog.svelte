@@ -13,7 +13,7 @@
     matches: (Match & { extraTeams?: string[] })[];
     lastCompletedMatch?: MatchIdentifier | undefined;
     prefilled: MatchIdentifier;
-    editingBulk?: boolean,
+    editingBulk?: boolean;
     onselect(match: MatchIdentifier): void;
   } = $props();
 
@@ -38,8 +38,25 @@
   };
 </script>
 
+{#if editingBulk}
+  <div class="flex flex-col">
+    <span class="font-bold">Bulk edit entries</span>
+    <span class="text-xs font-light">
+      with match
+      {#if prefilled.level && prefilled.level != "qm"}
+        {prefilled.level}{prefilled.set || 1}-{prefilled.number}
+      {:else}
+        {prefilled.number}
+      {/if}
+    </span>
+  </div>
+{/if}
+
 <div class="flex flex-col gap-1">
-  <span>Input match</span>
+  {#if !editingBulk}
+    <span>Input match</span>
+  {/if}
+
   <div class="flex items-end gap-2">
     <label class="flex grow basis-32 flex-col">
       <span class="text-xs font-light">Number</span>

@@ -14,7 +14,7 @@ export function rerunOtherContextLoads() {
 /** Reloads data on all browsing contexts (including this one). */
 export function rerunAllContextLoads() {
   bc.postMessage(undefined);
-  refreshAll();
+  return refreshAll();
 }
 
 export const schemaVersion = 17;

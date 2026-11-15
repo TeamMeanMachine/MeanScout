@@ -126,19 +126,18 @@
         <Anchor
           route="comp/{data.compRecord.id}/teams/{team.number}"
           title={unrecognized ? "Unrecognized team" : undefined}
-          class="relative justify-between"
+          class="justify-between"
         >
-          {#if unrecognized}
-            <span class="absolute top-1.5 right-1.5 animate-bounce text-xs font-bold tracking-tighter">?</span>
-          {/if}
-          <div id={team.number} class="flex flex-col">
-            <span class="font-bold {viewing ? 'underline' : ''}">{team.number}</span>
+          <div id={team.number} class={["flex flex-col", unrecognized && !viewing && "animate-pulse"]}>
+            <span class="font-bold {viewing ? 'underline' : ''}">{team.number}{unrecognized ? "?" : ""}</span>
             {#if team.name}
               <span class="text-xs {viewing ? 'font-bold underline' : 'font-light'} text-balance">{team.name}</span>
             {/if}
           </div>
           <div class="flex flex-col text-end">
-            {#if allianceWithIndex}
+            {#if unrecognized}
+              <span class="animate-bounce font-bold tracking-tighter">?</span>
+            {:else if allianceWithIndex}
               <div class="truncate text-xs tracking-tighter">
                 Alliance {allianceWithIndex.i + 1}<br />
                 {allianceTeamLabels[allianceWithIndex.teams.indexOf(team.number)] || "Backup"}
