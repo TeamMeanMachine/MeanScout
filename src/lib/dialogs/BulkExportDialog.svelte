@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    CheckIcon,
     ChevronsLeftRightEllipsisIcon,
     FileBracesIcon,
     LogOutIcon,
@@ -9,6 +10,7 @@
     SquareIcon,
     XIcon,
   } from "@lucide/svelte";
+  import { onDestroy, onMount } from "svelte";
   import { download, rerunAllContextLoads, schemaVersion, serializeDate, sessionStorageStore, share } from "#lib";
   import type { Comp } from "#lib/comp.ts";
   import Button from "#lib/components/Button.svelte";
@@ -105,6 +107,7 @@
       });
     }
 
+    onlineTransfer.clearAck(id);
     onlineTransfer.requestsFromClients.delete(id);
   }
 
@@ -175,6 +178,22 @@
         }
       : undefined,
   };
+
+  onMount(() => {
+    for (const [client] of onlineTransfer.acksFromClients) {
+      const clientIndex = onlineTransfer.clients.findIndex((c) => c.info.id == client);
+      onlineTransfer.setAckAndTimeout(client, 5000 + 1000 * clientIndex);
+    }
+
+    onlineTransfer.onack = (id) => {
+      onlineTransfer.setAckAndTimeout(id);
+    };
+  });
+
+  onDestroy(() => {
+    onlineTransfer.onack = undefined;
+    onlineTransfer.clearAllAcks();
+  });
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -205,8 +224,8 @@
             </Button>
             {#if onlineTransfer.requestsFromClients.size}
               <Button onclick={sendBulkToRequests}>
-                <ShareIcon class="text-theme" />
-                <div class="flex flex-col">
+                <ShareIcon class="animate-bounce text-theme" />
+                <div class="flex animate-pulse flex-col">
                   Requesters
                   <span class="text-xs font-light">{onlineTransfer.requestsFromClients.size} requested</span>
                 </div>
@@ -221,11 +240,19 @@
 
             <div class="flex gap-1">
               <Button onclick={() => sendBulkTo(client.info.id)} class="grow">
-                {#if client.state == "connected"}
-                  <ChevronsLeftRightEllipsisIcon class="size-4" />
-                {:else}
-                  <div class="size-4"></div>
-                {/if}
+                <div class="flex flex-col">
+                  {#if client.state == "connected"}
+                    <ChevronsLeftRightEllipsisIcon class="size-4" />
+                  {:else}
+                    <div class="size-4"></div>
+                  {/if}
+
+                  {#if onlineTransfer.acksFromClients.has(client.info.id)}
+                    <CheckIcon class="size-4" />
+                  {:else}
+                    <div class="size-4"></div>
+                  {/if}
+                </div>
 
                 <div class="flex grow flex-col">
                   {client.info.name}
@@ -235,11 +262,11 @@
                 </div>
 
                 {#if request}
-                  <div class="flex flex-col text-right text-xs font-light">
+                  <div class="flex animate-pulse flex-col text-right text-xs font-light">
                     wants
                     <span>{request}</span>
                   </div>
-                  <ShareIcon class="text-theme" />
+                  <ShareIcon class="animate-bounce text-theme" />
                 {/if}
               </Button>
 

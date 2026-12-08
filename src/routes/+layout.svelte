@@ -54,9 +54,9 @@
             filteredResponse.fields.length ||
             filteredResponse.entries.length
           ) {
-            onlineTransfer.dataFromClients.set(id, filteredResponse);
+            onlineTransfer.responsesFromClients.set(id, filteredResponse);
           } else {
-            onlineTransfer.dataFromClients.delete(id);
+            onlineTransfer.responsesFromClients.delete(id);
           }
 
           rerunAllContextLoads();

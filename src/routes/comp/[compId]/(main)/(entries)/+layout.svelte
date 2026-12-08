@@ -70,13 +70,13 @@
           class="relative"
         >
           <DownloadIcon
-            class={["text-theme", onlineTransfer.dataFromClients.size ? "animate-bounce-down" : "animate-none"]}
+            class={["text-theme", onlineTransfer.responsesFromClients.size ? "animate-bounce-down" : "animate-none"]}
           />
-          <span class={onlineTransfer.dataFromClients.size ? "animate-pulse" : "animate-none"}>Receive</span>
+          <span class={onlineTransfer.responsesFromClients.size ? "animate-pulse" : "animate-none"}>Receive</span>
 
-          {#if onlineTransfer.dataFromClients.size}
+          {#if onlineTransfer.responsesFromClients.size}
             <span class="absolute top-0 right-0.5 text-xs font-bold tracking-tighter italic">
-              {onlineTransfer.dataFromClients.size}
+              {onlineTransfer.responsesFromClients.size}
             </span>
           {/if}
         </Button>

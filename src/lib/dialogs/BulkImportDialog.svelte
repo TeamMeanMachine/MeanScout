@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    CheckIcon,
     ChevronsLeftRightEllipsisIcon,
     DownloadIcon,
     LogOutIcon,
@@ -8,6 +9,7 @@
     Undo2Icon,
     XIcon,
   } from "@lucide/svelte";
+  import { onDestroy, onMount } from "svelte";
   import { z } from "zod";
   import { rerunAllContextLoads, sessionStorageStore } from "#lib";
   import Button from "#lib/components/Button.svelte";
@@ -98,11 +100,13 @@
   function requestFromAll() {
     if (onlineTransfer.state != "connected") return;
     onlineTransfer.sendToAll({ type: "request", request });
+    onlineTransfer.clearAllAcks();
   }
 
   function requestFrom(id: string) {
     if (onlineTransfer.state != "connected") return;
     onlineTransfer.sendTo(id, { type: "request", request });
+    onlineTransfer.clearAck(id);
   }
 
   export const { onconfirm }: DialogExports = {
@@ -131,6 +135,22 @@
         });
     },
   };
+
+  onMount(() => {
+    for (const [client] of onlineTransfer.acksFromClients) {
+      const clientIndex = onlineTransfer.clients.findIndex((c) => c.info.id == client);
+      onlineTransfer.setAckAndTimeout(client, 5000 + 1000 * clientIndex);
+    }
+
+    onlineTransfer.onack = (id) => {
+      onlineTransfer.setAckAndTimeout(id);
+    };
+  });
+
+  onDestroy(() => {
+    onlineTransfer.onack = undefined;
+    onlineTransfer.clearAllAcks();
+  });
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -150,7 +170,12 @@
     <div class="-m-1 flex h-100 flex-col gap-3 overflow-auto p-1">
       {#if onlineTransfer.clients.length}
         <div class="flex flex-col">
-          <span class="text-sm font-light">Request from</span>
+          <div class="flex justify-between">
+            <span class="text-sm font-light">Request from</span>
+            {#if onlineTransfer.responsesFromClients.size}
+              <span class="text-sm font-bold">{onlineTransfer.responsesFromClients.size} sent data!</span>
+            {/if}
+          </div>
           <Button onclick={requestFromAll}>
             <DownloadIcon class="text-theme" />
             <div class="flex flex-col">
@@ -162,7 +187,7 @@
 
         <div class="flex flex-col gap-2">
           {#each onlineTransfer.clients as client (client.info.id)}
-            {@const response = onlineTransfer.dataFromClients.get(client.info.id)}
+            {@const response = onlineTransfer.responsesFromClients.get(client.info.id)}
 
             <div class="flex gap-1">
               <Button
@@ -173,7 +198,7 @@
                       client: client?.info || { id: "", name: "Disconnected" },
                       existing,
                       onhandle() {
-                        onlineTransfer.dataFromClients.delete(client.info.id);
+                        onlineTransfer.responsesFromClients.delete(client.info.id);
                       },
                     });
                   } else {
@@ -182,11 +207,19 @@
                 }}
                 class="grow"
               >
-                {#if client.state == "connected"}
-                  <ChevronsLeftRightEllipsisIcon class="size-4" />
-                {:else}
-                  <div class="size-4"></div>
-                {/if}
+                <div class="flex flex-col">
+                  {#if client.state == "connected"}
+                    <ChevronsLeftRightEllipsisIcon class="size-4" />
+                  {:else}
+                    <div class="size-4"></div>
+                  {/if}
+
+                  {#if onlineTransfer.acksFromClients.has(client.info.id)}
+                    <CheckIcon class="size-4" />
+                  {:else}
+                    <div class="size-4"></div>
+                  {/if}
+                </div>
 
                 <div class="flex grow flex-col">
                   {client.info.name}
@@ -200,7 +233,7 @@
                   {@const sentConfigs = response.comps?.length || response.surveys?.length || response.fields?.length}
                   {@const sentAll = sentEntries && sentConfigs}
 
-                  <div class="flex flex-col text-right text-xs font-light">
+                  <div class="flex animate-pulse flex-col text-right text-xs font-bold">
                     sent
                     <span>
                       {#if sentAll}
@@ -214,14 +247,14 @@
                       {/if}
                     </span>
                   </div>
-                  <DownloadIcon class="text-theme" />
+                  <DownloadIcon class="animate-bounce-down text-theme" />
                 {/if}
               </Button>
 
               {#if response}
                 <Button
                   onclick={() => {
-                    onlineTransfer.dataFromClients.delete(client.info.id);
+                    onlineTransfer.responsesFromClients.delete(client.info.id);
                   }}
                 >
                   <XIcon class="text-theme" />

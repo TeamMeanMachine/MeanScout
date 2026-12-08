@@ -56,9 +56,9 @@
       {#if onmenupressed}
         <Button onclick={onmenupressed} class="relative">
           <EllipsisVerticalIcon class="text-theme" />
-          {#if onlineTransfer.requestsFromClients.size || onlineTransfer.dataFromClients.size}
+          {#if onlineTransfer.requestsFromClients.size || onlineTransfer.responsesFromClients.size}
             <span class="absolute right-0.5 bottom-0 animate-bounce text-xs font-bold tracking-tighter italic">
-              {onlineTransfer.requestsFromClients.size + onlineTransfer.dataFromClients.size}
+              {onlineTransfer.requestsFromClients.size + onlineTransfer.responsesFromClients.size}
             </span>
           {/if}
         </Button>

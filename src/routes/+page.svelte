@@ -42,15 +42,15 @@
 
     <Button onclick={() => openDialog(BulkImportDialog, { existing: data.all, request: "all" })} class="relative">
       <DownloadIcon
-        class={["text-theme", onlineTransfer.dataFromClients.size ? "animate-bounce-down" : "animate-none"]}
+        class={["text-theme", onlineTransfer.responsesFromClients.size ? "animate-bounce-down" : "animate-none"]}
       />
-      <div class={["flex flex-col", onlineTransfer.dataFromClients.size ? "animate-pulse" : "animate-none"]}>
+      <div class={["flex flex-col", onlineTransfer.responsesFromClients.size ? "animate-pulse" : "animate-none"]}>
         Receive
         <span class="text-xs font-light">Comps, surveys, entries</span>
       </div>
-      {#if onlineTransfer.dataFromClients.size}
+      {#if onlineTransfer.responsesFromClients.size}
         <span class="absolute top-0 left-0.5 text-xs font-bold tracking-tighter italic">
-          {onlineTransfer.dataFromClients.size}
+          {onlineTransfer.responsesFromClients.size}
         </span>
       {/if}
     </Button>

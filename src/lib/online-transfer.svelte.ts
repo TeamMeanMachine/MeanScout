@@ -1,4 +1,4 @@
-import { SvelteMap } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { get } from "svelte/store";
 import { z } from "zod";
 import { browser, dev } from "$app/env";
@@ -36,6 +36,7 @@ const wsInboundMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("error"), error: z.string() }),
   z.object({ type: z.literal("request"), from: z.string(), request: z.literal(["entries", "configs", "all"]) }),
   z.object({ type: z.literal("response"), from: z.string(), data: importSchema }),
+  z.object({ type: z.literal("ack"), from: z.string() }),
   z.object({ type: z.literal("scouting"), from: z.string(), status: z.literal("done").or(scoutingStatusSchema) }),
 ]);
 type WSInboundMessage = z.infer<typeof wsInboundMessageSchema>;
@@ -47,11 +48,13 @@ type WSOutboundMessage =
   | { type: "candidates"; candidates: Record<string, (RTCIceCandidate | null)[]> }
   | { type: "request"; to?: string[]; request: "entries" | "configs" | "all" }
   | { type: "response"; to?: string[]; data: ImportedData }
+  | { type: "ack"; to: string }
   | { type: "scouting"; to?: string[]; status: "done" | ScoutingStatus };
 
 const rtcMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("request"), request: z.literal(["entries", "configs", "all"]) }),
   z.object({ type: z.literal("response"), data: importSchema }),
+  z.object({ type: z.literal("ack") }),
   z.object({ type: z.literal("candidates"), candidates: z.any().array() }),
   z.object({ type: z.literal("scouting"), status: z.literal("done").or(scoutingStatusSchema) }),
 ]);
@@ -101,11 +104,17 @@ class OnlineTransfer {
   /** Reactive list of remote clients. */
   clients = $state<Client[]>([]);
 
-  /** Reactive map of any remote clients' requests. */
+  /** Reactive map of any remote client requests. */
   requestsFromClients = $state(new SvelteMap<string, "entries" | "configs" | "all">());
 
-  /** Reactive map of any remote clients' data. */
-  dataFromClients = $state(new SvelteMap<string, AllData>());
+  /** Reactive map of any remote client responses. */
+  responsesFromClients = $state(new SvelteMap<string, AllData>());
+
+  /**
+   * Reactive map of remote clients who auto-acknowledged requests or responses from this client.
+   * Timeout ref values are used by various components to remove clients after a delay.
+   */
+  acksFromClients = $state(new SvelteMap<string, number | undefined>());
 
   /** Reactive map of clients' scouting status, updated on preparing/starting/stopping scouting. */
   clientsScoutingStatus = $state(new SvelteMap<string, ScoutingStatus>());
@@ -199,7 +208,7 @@ class OnlineTransfer {
     this.reset();
   }
 
-  async sendToAll(data: Exclude<RTCMessage, { type: "candidates" }>) {
+  async sendToAll(data: Exclude<RTCMessage, { type: "candidates" } | { type: "ack" }>) {
     const string = JSON.stringify(data, (key, value) => {
       if (key == "created" || key == "modified") return serializeDate(value);
       return value;
@@ -262,6 +271,9 @@ class OnlineTransfer {
         case "response":
           this.sendWsMessage({ ...data, to: [remoteId] });
           break;
+        case "ack":
+          this.sendWsMessage({ ...data, to: remoteId });
+          break;
         case "candidates":
           this.sendWsMessage({ ...data, candidates: { [remoteId]: data.candidates } });
           break;
@@ -275,8 +287,31 @@ class OnlineTransfer {
     this.satisfyRequestsFromClient(remoteId, data);
   }
 
+  setAckAndTimeout(client: string, delay = 5000) {
+    const timeout = onlineTransfer.acksFromClients.get(client);
+    if (timeout) window.clearTimeout(timeout);
+
+    onlineTransfer.acksFromClients.set(
+      client,
+      window.setTimeout(() => onlineTransfer.acksFromClients.delete(client), delay),
+    );
+  }
+
+  clearAck(client: string) {
+    window.clearTimeout(this.acksFromClients.get(client));
+    this.acksFromClients.delete(client);
+  }
+
+  clearAllAcks() {
+    for (const [, timeout] of this.acksFromClients) {
+      if (timeout) window.clearTimeout(timeout);
+    }
+    this.acksFromClients.clear();
+  }
+
   onrtcrequestmessage: ((id: string, request: "entries" | "configs" | "all") => void) | undefined;
   onrtcresponsemessage: ((id: string, response: AllData) => void) | undefined;
+  onack: ((id: string) => void) | undefined;
 
   private reset() {
     if (this.ws) {
@@ -291,9 +326,9 @@ class OnlineTransfer {
     }
 
     this.clients = [];
-    this.dataFromClients.clear();
     this.requestsFromClients.clear();
-    this.clientsScoutingStatus.clear();
+    this.responsesFromClients.clear();
+    this.acksFromClients.clear();
     this.state = undefined;
     this.localId = undefined;
   }
@@ -377,7 +412,7 @@ class OnlineTransfer {
 
       this.clients = [];
       this.requestsFromClients.clear();
-      this.dataFromClients.clear();
+      this.responsesFromClients.clear();
       this.clientsScoutingStatus.clear();
       this.localId = message.id;
 
@@ -406,7 +441,7 @@ class OnlineTransfer {
           existingClient.channel?.close();
           existingClient.connection?.close();
           this.requestsFromClients.delete(existingClient.info.id);
-          this.dataFromClients.delete(existingClient.info.id);
+          this.responsesFromClients.delete(existingClient.info.id);
           this.clientsScoutingStatus.delete(existingClient.info.id);
           return false;
         });
@@ -461,7 +496,7 @@ class OnlineTransfer {
         client?.channel?.close();
         client?.connection?.close();
         this.requestsFromClients.delete(message.id);
-        this.dataFromClients.delete(message.id);
+        this.responsesFromClients.delete(message.id);
         this.clientsScoutingStatus.delete(message.id);
         this.removeClient(message.id);
         break;
@@ -475,11 +510,13 @@ class OnlineTransfer {
           this.requestsFromClients.set(message.from, "all");
           request = "all";
         }
+        this.acksFromClients.delete(message.from);
+        this.sendTo(message.from, { type: "ack" });
         this.onrtcrequestmessage?.(message.from, request);
         break;
       case "response":
         console.log("[websocket] received fallback response", message);
-        let data = this.dataFromClients.get(message.from);
+        let data = this.responsesFromClients.get(message.from);
         if (!data) {
           data = {
             comps: message.data.comps || [],
@@ -487,7 +524,7 @@ class OnlineTransfer {
             fields: message.data.fields || [],
             entries: message.data.entries || [],
           };
-          this.dataFromClients.set(message.from, data);
+          this.responsesFromClients.set(message.from, data);
         } else {
           const { merged } = mergeOldAndNewData({
             existing: data,
@@ -496,9 +533,16 @@ class OnlineTransfer {
             includeExisting: true,
           });
           data = merged;
-          this.dataFromClients.set(message.from, data);
+          this.responsesFromClients.set(message.from, data);
         }
+        this.acksFromClients.delete(message.from);
+        this.sendTo(message.from, { type: "ack" });
         this.onrtcresponsemessage?.(message.from, data);
+        break;
+      case "ack":
+        console.log("[websocket] received fallback ack", message);
+        this.acksFromClients.set(message.from, undefined);
+        this.onack?.(message.from);
         break;
       case "scouting":
         client = this.getClient(message.from);
@@ -712,10 +756,11 @@ class OnlineTransfer {
           request = "all";
         }
 
+        this.sendTo(remoteId, { type: "ack" });
         this.onrtcrequestmessage?.(remoteId, request);
       } else if (parsed.type == "response") {
         console.log(logLabel, "received response", parsed);
-        let clientData = this.dataFromClients.get(remoteId);
+        let clientData = this.responsesFromClients.get(remoteId);
 
         if (!clientData) {
           clientData = {
@@ -725,7 +770,7 @@ class OnlineTransfer {
             entries: parsed.data.entries || [],
           };
 
-          this.dataFromClients.set(remoteId, clientData);
+          this.responsesFromClients.set(remoteId, clientData);
         } else {
           const { merged } = mergeOldAndNewData({
             existing: clientData,
@@ -735,10 +780,15 @@ class OnlineTransfer {
           });
 
           clientData = merged;
-          this.dataFromClients.set(remoteId, clientData);
+          this.responsesFromClients.set(remoteId, clientData);
         }
 
+        this.sendTo(remoteId, { type: "ack" });
         this.onrtcresponsemessage?.(remoteId, clientData);
+      } else if (parsed.type == "ack") {
+        console.log(logLabel, "received ack", parsed);
+        this.acksFromClients.set(remoteId, undefined);
+        this.onack?.(remoteId);
       } else if (parsed.type == "candidates") {
         const client = this.getClient(remoteId);
 
